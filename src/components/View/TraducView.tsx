@@ -16,17 +16,23 @@ export type TraducViewProps = {
     chatMessages: ChatMessage[];
     chatLoading: boolean;
     chatError?: string;
+    plainText: string;
+    translatedText?: string;
+    textLoading: boolean;
+    textError?: string;
     rejectedDocuments: RejectedDocument[];
     sourceLanguage: string;
     targetLanguage: string;
     compress: boolean;
-    activeSection: 'translate' | 'voice' | 'library' | 'chats';
+    activeSection: 'translate' | 'text' | 'voice' | 'library' | 'chats';
     storageError?: string;
     onSourceLanguageChange: (language: string) => void;
     onTargetLanguageChange: (language: string) => void;
     onSwapLanguages: () => void;
     onCompressChange: (compress: boolean) => void;
     onFilesSelected: (files: FileList | File[]) => void;
+    onPlainTextChange: (text: string) => void;
+    onTranslateText: () => Promise<void>;
     onSendChat: (message: string, action?: 'chat' | 'summary', attachments?: File[]) => Promise<boolean>;
     onClearChat: () => void;
     onStartTranslation: (id: string) => void;
@@ -35,7 +41,7 @@ export type TraducViewProps = {
     readerDocument?: { document: TranslationDocument; file: Blob };
     onCloseReader: () => void;
     onRemoveDocument: (id: string) => void;
-    onSectionChange: (section: 'translate' | 'voice' | 'library' | 'chats') => void;
+    onSectionChange: (section: 'translate' | 'text' | 'voice' | 'library' | 'chats') => void;
     onDismissRejection: (index: number) => void;
 };
 
@@ -47,6 +53,10 @@ const TraducView: React.FC<TraducViewProps> = ({
     chatMessages,
     chatLoading,
     chatError,
+    plainText,
+    translatedText,
+    textLoading,
+    textError,
     rejectedDocuments,
     sourceLanguage,
     targetLanguage,
@@ -58,6 +68,8 @@ const TraducView: React.FC<TraducViewProps> = ({
     onSwapLanguages,
     onCompressChange,
     onFilesSelected,
+    onPlainTextChange,
+    onTranslateText,
     onSendChat,
     onClearChat,
     onStartTranslation,
@@ -80,6 +92,7 @@ const TraducView: React.FC<TraducViewProps> = ({
     const isLibrary = activeSection === 'library';
     const isChat = activeSection === 'chats';
     const isVoice = activeSection === 'voice';
+    const isText = activeSection === 'text';
     const [chatInput, setChatInput] = useState('');
     const processingCount = documents.filter((document) => document.status === 'processing').length;
 
@@ -185,6 +198,14 @@ const TraducView: React.FC<TraducViewProps> = ({
                         Traducir
                     </button>
                     <button
+                        className={`traduc-nav-item${isText ? ' is-active' : ''}`}
+                        onClick={() => onSectionChange('text')}
+                        type="button"
+                    >
+                        <span aria-hidden="true">Aa</span>
+                        Traducir text
+                    </button>
+                    <button
                         className={`traduc-nav-item${isVoice ? ' is-active' : ''}`}
                         onClick={() => onSectionChange('voice')}
                         type="button"
@@ -246,24 +267,26 @@ const TraducView: React.FC<TraducViewProps> = ({
 
             <section className="traduc-main">
                 <header className="traduc-heading">
-                    <h1>{isChat ? 'Chat IA' : isLibrary ? 'Librería de documentos' : isVoice ? 'Traducir audio' : 'Traducir documentos'}</h1>
+                    <h1>{isChat ? 'Chat IA' : isLibrary ? 'Librería de documentos' : isVoice ? 'Traducir audio' : isText ? 'Traducir text' : 'Traducir documentos'}</h1>
                     <p>
                         {isChat
                             ? 'Conversa, resuelve dudas y resume tus ideas con Gemini.'
                             : isVoice
                                 ? 'Transcribe y traduce tus grabaciones de audio con DeepL Voice.'
-                                : 'PDF, Word y Excel. DeepL conserva el formato del documento durante la traducción.'}
+                                : isText
+                                    ? 'Traduce texto plano de forma rápida con DeepL.'
+                                    : 'PDF, Word y Excel. DeepL conserva el formato del documento durante la traducción.'}
                     </p>
                 </header>
 
-                {storageError && !isChat && !isVoice && (
+                {storageError && !isChat && !isVoice && !isText && (
                     <p className="traduc-storage-error" role="alert">{storageError}</p>
                 )}
                 {chatError && isChat && (
                     <p className="traduc-storage-error" role="alert">{chatError}</p>
                 )}
 
-                {!isLibrary && !isChat && !isVoice && (
+                {!isLibrary && !isChat && !isVoice && !isText && (
                     <section className="traduc-upload-panel" aria-label="Opciones para traducir">
                         <div className="traduc-controls">
                             <div className="traduc-language-controls">
@@ -341,7 +364,71 @@ const TraducView: React.FC<TraducViewProps> = ({
                     </section>
                 )}
 
-                {isChat ? (
+                {isText ? (
+                    <section className="traduc-text-panel" aria-label="Traductor de texto plano">
+                        <div className="traduc-text-languages">
+                            <label htmlFor="traduc-text-source">De
+                                <select
+                                    id="traduc-text-source"
+                                    value={sourceLanguage}
+                                    onChange={(event) => onSourceLanguageChange(event.target.value)}
+                                >
+                                    {LANGUAGES.map((language) => (
+                                        <option key={language.code} value={language.code}>{language.label}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <button className="traduc-swap" type="button" onClick={onSwapLanguages} aria-label="Intercambiar idiomas">
+                                ⇄
+                            </button>
+                            <label htmlFor="traduc-text-target">A
+                                <select
+                                    id="traduc-text-target"
+                                    value={targetLanguage}
+                                    onChange={(event) => onTargetLanguageChange(event.target.value)}
+                                >
+                                    {LANGUAGES.map((language) => (
+                                        <option key={language.code} value={language.code}>{language.label}</option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+                        <form
+                            className="traduc-text-form"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                void onTranslateText();
+                            }}
+                        >
+                            <label htmlFor="traduc-text-input">Texto original</label>
+                            <textarea
+                                id="traduc-text-input"
+                                value={plainText}
+                                onChange={(event) => onPlainTextChange(event.target.value)}
+                                placeholder="Escribe o pega aquí el texto que quieres traducir..."
+                                maxLength={30_000}
+                                aria-describedby="traduc-text-counter"
+                            />
+                            <div className="traduc-text-form-footer">
+                                <small id="traduc-text-counter">{plainText.length.toLocaleString('es-ES')} / 30.000 caracteres</small>
+                                <button
+                                    type="submit"
+                                    className="traduc-action-primary"
+                                    disabled={textLoading || !plainText.trim() || plainText.length > 30_000}
+                                >
+                                    {textLoading ? 'Traduciendo…' : 'Traducir text'}
+                                </button>
+                            </div>
+                        </form>
+                        {textError && <p className="traduc-storage-error" role="alert">{textError}</p>}
+                        {translatedText !== undefined && (
+                            <div className="traduc-text-result">
+                                <label htmlFor="traduc-text-output">Traducción</label>
+                                <textarea id="traduc-text-output" value={translatedText} readOnly />
+                            </div>
+                        )}
+                    </section>
+                ) : isChat ? (
                     <section
                         className={`traduc-chat-shell${isChatDragging ? ' is-dragging' : ''}`}
                         aria-label="Asistente de chat"

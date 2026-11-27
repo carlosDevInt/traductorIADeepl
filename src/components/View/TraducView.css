@@ -1366,3 +1366,74 @@
     }
     .traduc-theme-toggle svg { width: 16px; height: 16px; }
 }
+
+.traduc-text-panel {
+    display: grid;
+    gap: 20px;
+    padding: 22px;
+    border: 1px solid var(--traduc-border);
+    border-radius: 20px;
+    background: linear-gradient(140deg, #131625eb, #0f111bee);
+    box-shadow: 0 18px 55px #00000024, inset 0 1px #ffffff08;
+}
+.traduc-text-languages { display: flex; align-items: center; gap: 12px; }
+.traduc-text-languages label { display: flex; align-items: center; gap: 9px; color: #aebbd2; font-size: 14px; }
+.traduc-text-languages select {
+    min-width: 145px;
+    height: 46px;
+    padding: 0 14px;
+    border: 1px solid var(--traduc-border);
+    border-radius: 11px;
+    background: #080910;
+    color: var(--traduc-text);
+    font: inherit;
+}
+.traduc-text-form, .traduc-text-result { display: grid; gap: 10px; }
+.traduc-text-form > label, .traduc-text-result > label { color: var(--traduc-text); font-size: 15px; font-weight: 650; }
+.traduc-text-form textarea, .traduc-text-result textarea {
+    width: 100%;
+    min-height: 210px;
+    resize: vertical;
+    padding: 15px;
+    border: 1px solid var(--traduc-border);
+    border-radius: 12px;
+    background: #080910;
+    color: var(--traduc-text);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.6;
+}
+.traduc-text-form textarea:focus, .traduc-text-result textarea:focus {
+    border-color: var(--traduc-blue);
+    outline: 2px solid #5684ff30;
+}
+.traduc-text-form textarea::placeholder { color: #818da5; }
+.traduc-text-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.traduc-text-form-footer small { color: var(--traduc-muted); }
+.traduc-text-form-footer button:disabled { cursor: not-allowed; opacity: .55; }
+.traduc-text-result textarea { min-height: 180px; }
+.traduc-app[data-theme="light"] .traduc-text-panel {
+    border-color: #e1e4ee;
+    background: #fff;
+    box-shadow: 0 12px 32px #202a4510;
+}
+.traduc-app[data-theme="light"] .traduc-text-languages label,
+.traduc-app[data-theme="light"] .traduc-text-form > label,
+.traduc-app[data-theme="light"] .traduc-text-result > label { color: #343d52; }
+.traduc-app[data-theme="light"] .traduc-text-languages select,
+.traduc-app[data-theme="light"] .traduc-text-form textarea,
+.traduc-app[data-theme="light"] .traduc-text-result textarea {
+    border-color: #dfe3ed;
+    background: #fff;
+    color: #252c3d;
+}
+.traduc-app[data-theme="light"] .traduc-text-form textarea::placeholder { color: #8790a2; }
+.traduc-app[data-theme="light"] .traduc-text-form-footer small { color: #70798b; }
+
+@media (max-width: 600px) {
+    .traduc-text-panel { padding: 16px; }
+    .traduc-text-languages { align-items: stretch; flex-wrap: wrap; }
+    .traduc-text-languages label { flex: 1 1 130px; flex-direction: column; align-items: flex-start; }
+    .traduc-text-languages select { width: 100%; min-width: 0; }
+    .traduc-text-form textarea, .traduc-text-result textarea { min-height: 175px; }
+}

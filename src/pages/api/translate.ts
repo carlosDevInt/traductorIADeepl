@@ -3,7 +3,9 @@ import type { APIRoute } from 'astro';
 export const prerender = false;
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
+const MAX_TEXT_LENGTH = 30_000;
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.docx', '.xlsx']);
+const ALLOWED_LANGUAGES = new Set(['es', 'en', 'fr', 'de', 'it', 'pt', 'ja', 'zh']);
 const API_BASE_URL = import.meta.env.DEEPL_API_URL ?? process.env.DEEPL_API_URL ?? 'https://api-free.deepl.com';
 
 type DeepLError = { message?: string; detail?: string };
@@ -84,9 +86,53 @@ export const POST: APIRoute = async ({ request }) => {
 
         const body = await request.json() as {
             action?: string;
+            text?: string;
+            source_lang?: string;
+            target_lang?: string;
             documentId?: string;
             documentKey?: string;
         };
+
+        if (body.action === 'text') {
+            if (typeof body.text !== 'string' || !body.text.trim()) {
+                return json({ error: 'Escribe el texto que quieres traducir.' }, 400);
+            }
+            if (body.text.length > MAX_TEXT_LENGTH) {
+                return json({ error: `El texto supera el máximo de ${MAX_TEXT_LENGTH.toLocaleString('es-ES')} caracteres.` }, 413);
+            }
+            if (
+                typeof body.source_lang !== 'string' ||
+                !ALLOWED_LANGUAGES.has(body.source_lang.toLowerCase()) ||
+                typeof body.target_lang !== 'string' ||
+                !ALLOWED_LANGUAGES.has(body.target_lang.toLowerCase())
+            ) {
+                return json({ error: 'Selecciona los idiomas de origen y destino.' }, 400);
+            }
+
+            const response = await fetch(deepLUrl('/v2/translate'), {
+                method: 'POST',
+                headers: {
+                    Authorization: `DeepL-Auth-Key ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    text: [body.text],
+                    source_lang: body.source_lang.toUpperCase(),
+                    target_lang: body.target_lang.toUpperCase(),
+                }),
+            });
+            if (!response.ok) {
+                const traceId = response.headers.get('X-Trace-ID');
+                console.warn('DeepL text translation failed', { status: response.status, traceId });
+                return json({ error: errorMessage(await readDeepLError(response), response.status) }, response.status);
+            }
+
+            const result = await response.json() as { translations?: Array<{ text?: string }> };
+            const translation = result.translations?.[0]?.text;
+            if (!translation) return json({ error: 'DeepL devolvió una traducción vacía.' }, 502);
+            return json({ translation });
+        }
+
         if (!body.documentId || !body.documentKey) {
             return json({ error: 'Faltan los datos de la tarea de traducción.' }, 400);
         }

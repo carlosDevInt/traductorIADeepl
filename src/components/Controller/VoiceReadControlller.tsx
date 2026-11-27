@@ -26,6 +26,17 @@ type VoiceSessionResponse = {
 
 type VoiceStatus = 'idle' | 'preparing' | 'streaming' | 'finishing' | 'done';
 
+const SPEECH_LANGUAGES: Record<string, string> = {
+    de: 'de-DE',
+    en: 'en-US',
+    es: 'es-ES',
+    fr: 'fr-FR',
+    it: 'it-IT',
+    ja: 'ja-JP',
+    pt: 'pt-PT',
+    zh: 'zh-CN',
+};
+
 async function responseError(response: Response): Promise<string> {
     try {
         const body = await response.json() as { error?: string };
@@ -51,31 +62,27 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
     const [sourceTranscript, setSourceTranscript] = useState<VoiceTranscript>(emptyTranscript);
     const [targetTranscript, setTargetTranscript] = useState<VoiceTranscript>(emptyTranscript);
     const [error, setError] = useState<string>();
+    const [isRecording, setIsRecording] = useState(false);
+    const [isSpeaking, setIsSpeaking] = useState(false);
     const socketRef = useRef<WebSocket>();
     const runIdRef = useRef(0);
     const cancelledRef = useRef(false);
+    const microphoneStreamRef = useRef<MediaStream>();
+    const microphoneContextRef = useRef<AudioContext>();
+    const microphoneProcessorRef = useRef<ScriptProcessorNode>();
+    const microphoneChunksRef = useRef<Uint8Array[]>([]);
 
     useEffect(() => () => {
         cancelledRef.current = true;
         runIdRef.current += 1;
         socketRef.current?.close();
+        microphoneProcessorRef.current?.disconnect();
+        microphoneContextRef.current?.close();
+        microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+        window.speechSynthesis?.cancel();
     }, []);
 
-    const translateFile = async () => {
-        if (!file || status === 'preparing' || status === 'streaming' || status === 'finishing') return;
-        if (file.size === 0) {
-            setError('El archivo está vacío.');
-            return;
-        }
-        if (file.size > MAX_AUDIO_SIZE) {
-            setError('El archivo supera el límite de 100 MB.');
-            return;
-        }
-        if (sourceLanguage === targetLanguage) {
-            setError('El idioma de origen y el de destino deben ser diferentes.');
-            return;
-        }
-
+    const translatePcm = async (pcm: Uint8Array) => {
         const runId = ++runIdRef.current;
         cancelledRef.current = false;
         setStatus('preparing');
@@ -83,6 +90,16 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
         setError(undefined);
         setSourceTranscript(emptyTranscript());
         setTargetTranscript(emptyTranscript());
+        if (sourceLanguage !== 'auto' && sourceLanguage === targetLanguage) {
+            setError('El idioma de origen y el de destino deben ser diferentes.');
+            setStatus('idle');
+            return;
+        }
+        if (pcm.length === 0) {
+            setError('No se encontró audio grabable.');
+            setStatus('idle');
+            return;
+        }
         let socket: WebSocket | undefined;
         let streamFinished = false;
         let socketError: string | undefined;
@@ -96,23 +113,6 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
         void streamCompletion.catch(() => undefined);
 
         try {
-            const audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
-            let decodedAudio: AudioBuffer;
-            try {
-                try {
-                    decodedAudio = await audioContext.decodeAudioData(await file.arrayBuffer());
-                } catch (decodeError) {
-                    const detail = decodeError instanceof Error ? ` ${decodeError.message}` : '';
-                    throw new Error(`El navegador no pudo decodificar este archivo. Prueba con MP3 o WAV.${detail}`);
-                }
-            } finally {
-                await audioContext.close();
-            }
-            if (runId !== runIdRef.current) return;
-
-            const pcm = audioBufferToPcm16(decodedAudio);
-            if (pcm.length === 0) throw new Error('No se encontró audio decodificable en el archivo.');
-
             const sessionResponse = await fetch('/api/voice', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -238,11 +238,148 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
         }
     };
 
+    const translateFile = async () => {
+        if (!file || isBusy) return;
+        if (file.size === 0) {
+            setError('El archivo está vacío.');
+            return;
+        }
+        if (file.size > MAX_AUDIO_SIZE) {
+            setError('El archivo supera el límite de 100 MB.');
+            return;
+        }
+        if (sourceLanguage !== 'auto' && sourceLanguage === targetLanguage) {
+            setError('El idioma de origen y el de destino deben ser diferentes.');
+            return;
+        }
+
+        const audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+        try {
+            let decodedAudio: AudioBuffer;
+            try {
+                decodedAudio = await audioContext.decodeAudioData(await file.arrayBuffer());
+            } catch (decodeError) {
+                const detail = decodeError instanceof Error ? ` ${decodeError.message}` : '';
+                throw new Error(`El navegador no pudo decodificar este archivo. Prueba con MP3 o WAV.${detail}`);
+            }
+            const pcm = audioBufferToPcm16(decodedAudio);
+            if (pcm.length === 0) throw new Error('No se encontró audio decodificable en el archivo.');
+            await translatePcm(pcm);
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'No se pudo leer el archivo de audio.');
+        } finally {
+            await audioContext.close();
+        }
+    };
+
+    const startMicrophone = async () => {
+        if (isBusy || isRecording) return;
+        setError(undefined);
+        setProgress(0);
+        setSourceTranscript(emptyTranscript());
+        setTargetTranscript(emptyTranscript());
+        if (sourceLanguage !== 'auto' && sourceLanguage === targetLanguage) {
+            setError('El idioma de origen y el de destino deben ser diferentes.');
+            return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+            setError('Este navegador no permite grabar audio desde el micrófono.');
+            return;
+        }
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            });
+            const audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+            const source = audioContext.createMediaStreamSource(stream);
+            const processor = audioContext.createScriptProcessor(4096, 1, 1);
+            microphoneChunksRef.current = [];
+            processor.onaudioprocess = (event) => {
+                const input = event.inputBuffer.getChannelData(0);
+                const bytes = new Uint8Array(input.length * 2);
+                const view = new DataView(bytes.buffer);
+                for (let index = 0; index < input.length; index += 1) {
+                    const sample = Math.max(-1, Math.min(1, input[index]));
+                    view.setInt16(index * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+                }
+                microphoneChunksRef.current.push(bytes);
+            };
+            source.connect(processor);
+            const silentGain = audioContext.createGain();
+            silentGain.gain.value = 0;
+            processor.connect(silentGain);
+            silentGain.connect(audioContext.destination);
+            microphoneStreamRef.current = stream;
+            microphoneContextRef.current = audioContext;
+            microphoneProcessorRef.current = processor;
+            setIsRecording(true);
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'No se pudo iniciar el micrófono.');
+        }
+    };
+
+    const stopMicrophone = async () => {
+        if (!isRecording) return;
+        const chunks = microphoneChunksRef.current;
+        const totalLength = chunks.reduce((total, chunk) => total + chunk.length, 0);
+        const pcm = new Uint8Array(totalLength);
+        let offset = 0;
+        for (const chunk of chunks) {
+            pcm.set(chunk, offset);
+            offset += chunk.length;
+        }
+
+        microphoneProcessorRef.current?.disconnect();
+        microphoneContextRef.current?.close();
+        microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+        microphoneProcessorRef.current = undefined;
+        microphoneContextRef.current = undefined;
+        microphoneStreamRef.current = undefined;
+        microphoneChunksRef.current = [];
+        setIsRecording(false);
+        setFile(undefined);
+        await translatePcm(pcm);
+    };
+
+    const stopSpeaking = () => {
+        window.speechSynthesis?.cancel();
+        setIsSpeaking(false);
+    };
+
+    const speakTranslation = () => {
+        const text = `${targetTranscript.finalText}${targetTranscript.tentativeText}`.trim();
+        if (!text) return;
+        if (!('speechSynthesis' in window)) {
+            setError('La lectura por voz no está disponible en este navegador.');
+            return;
+        }
+        stopSpeaking();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = SPEECH_LANGUAGES[targetLanguage] ?? targetLanguage;
+        utterance.onend = () => setIsSpeaking(false);
+        utterance.onerror = (event) => {
+            if (event.error === 'canceled' || event.error === 'interrupted') return;
+            setIsSpeaking(false);
+            setError(`No se pudo reproducir la traducción: ${event.error}.`);
+        };
+        setIsSpeaking(true);
+        window.speechSynthesis.speak(utterance);
+    };
+
     const cancelTranslation = () => {
         cancelledRef.current = true;
         runIdRef.current += 1;
         socketRef.current?.close();
         socketRef.current = undefined;
+        microphoneProcessorRef.current?.disconnect();
+        void microphoneContextRef.current?.close();
+        microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+        microphoneProcessorRef.current = undefined;
+        microphoneContextRef.current = undefined;
+        microphoneStreamRef.current = undefined;
+        microphoneChunksRef.current = [];
+        setIsRecording(false);
         setStatus('idle');
         setProgress(0);
     };
@@ -263,12 +400,29 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
     const sourceText = `${sourceTranscript.finalText}${sourceTranscript.tentativeText}`;
     const targetText = `${targetTranscript.finalText}${targetTranscript.tentativeText}`;
 
+    useEffect(() => {
+        if (status !== 'done' || !targetText) return;
+        if (!('speechSynthesis' in window)) return;
+        stopSpeaking();
+        const utterance = new SpeechSynthesisUtterance(targetText);
+        utterance.lang = SPEECH_LANGUAGES[targetLanguage] ?? targetLanguage;
+        utterance.onend = () => setIsSpeaking(false);
+        utterance.onerror = (event) => {
+            if (event.error !== 'canceled' && event.error !== 'interrupted') {
+                setError(`No se pudo reproducir la traducción: ${event.error}.`);
+            }
+            setIsSpeaking(false);
+        };
+        setIsSpeaking(true);
+        window.speechSynthesis.speak(utterance);
+    }, [status, targetText, targetLanguage]);
+
     return (
         <section className="traduc-voice-panel" aria-label="Traducción de audio">
             <div className="traduc-voice-intro">
                 <span className="traduc-voice-icon" aria-hidden="true">♫</span>
                 <div>
-                    <h2>Traduce una grabación con DeepL Voice</h2>
+                    <h2>Traduce una grabación con DeepL Voice API</h2>
                     <p>Sube audio y obtén la transcripción original junto con su traducción.</p>
                 </div>
             </div>
@@ -277,6 +431,7 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
                 <label>
                     <span>Idioma del audio</span>
                     <select value={sourceLanguage} onChange={(event) => onSourceLanguageChange(event.target.value)} disabled={isBusy}>
+                        <option value="auto">Detectar automáticamente</option>
                         {LANGUAGES.map((language) => (
                             <option key={language.code} value={language.code}>{language.label}</option>
                         ))}
@@ -322,6 +477,26 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
                     {status === 'finishing' && 'Finalizando…'}
                     {(status === 'idle' || status === 'done') && 'Traducir audio'}
                 </button>
+                {!isRecording ? (
+                    <button type="button" className="traduc-action-primary" onClick={() => void startMicrophone()} disabled={isBusy}>
+                        Hablar y traducir
+                    </button>
+                ) : (
+                    <button type="button" className="traduc-action-primary" onClick={() => void stopMicrophone()}>
+                        Detener y traducir
+                    </button>
+                )}
+                {status === 'done' && targetText && (
+                    isSpeaking ? (
+                        <button type="button" className="traduc-action-secondary" onClick={stopSpeaking}>
+                            Detener voz
+                        </button>
+                    ) : (
+                        <button type="button" className="traduc-action-secondary" onClick={speakTranslation}>
+                            Escuchar traducción
+                        </button>
+                    )
+                )}
                 {isBusy && (
                     <button type="button" className="traduc-action-secondary" onClick={cancelTranslation}>
                         Cancelar
@@ -334,6 +509,11 @@ const VoiceReadController: React.FC<VoiceReadProps> = ({
                 )}
             </div>
 
+            {isRecording && (
+                <p className="traduc-voice-status" role="status">
+                    Grabando desde el micrófono… Pulsa "Detener y traducir" cuando termines.
+                </p>
+            )}
             {status === 'streaming' && (
                 <div className="traduc-voice-progress" role="status" aria-live="polite">
                     <div><span>Enviando audio a DeepL Voice</span><span>{progress}%</span></div>

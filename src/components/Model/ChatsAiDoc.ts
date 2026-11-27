@@ -1,57 +1,35 @@
-// // server.ts
-// import express from "express";
-// import cors from "cors";
-// import { generateText } from "ai";
-// import { google } from "@ai-sdk/google";
-// import dotenv from "dotenv";
+import type { ChatMessage } from './TraducModel';
 
-// dotenv.config();
-// console.log("API Key starts with:", process.env.GOOGLE_GENERATIVE_AI_API_KEY?.substring(0, 5));
+export type ChatAction = 'chat' | 'summary';
 
-// const app = express();
-// app.use(cors());
-// app.use(express.json());
+export async function requestChatAnswer(action: ChatAction, messages: ChatMessage[]): Promise<string> {
+    const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action,
+            messages: messages.slice(-24).map(({ role, content, attachments }) => ({
+                role,
+                content,
+                ...(attachments ? { attachments } : {}),
+            })),
+        }),
+    });
 
-// app.post("/chat", async (req, res) => {
-//     try {
-//         const { prompt, messages } = req.body;
+    if (!response.ok) {
+        let errorMessage = `Error del servidor (${response.status}).`;
+        try {
+            const body = await response.json() as { error?: string };
+            errorMessage = body.error ?? errorMessage;
+        } catch {
+            // Keep the HTTP status when the server response is not JSON.
+        }
+        throw new Error(errorMessage);
+    }
 
-//         let resultText = "";
-
-//         if (Array.isArray(messages) && messages.length > 0) {
-//             const formattedMessages = messages.map((m: any) => ({
-//                 role: m.rol === "ia" || m.role === "assistant" ? ("assistant" as const) : ("user" as const),
-//                 content: m.texto || m.content || "",
-//             }));
-
-//             const { text } = await generateText({
-//                 model: google("gemini-3.1-flash-lite"),
-//                 messages: formattedMessages,
-//             });
-//             resultText = text;
-//         } else {
-//             const { text } = await generateText({
-//                 model: google("gemini-3.1-flash-lite"), 
-//                 prompt,
-//             });
-//             resultText = text;
-//         }
-
-//         res.json({ text: resultText });
-
-//     } catch (error) {
-//         console.error(error);
-
-//         res.status(500).json({
-//             error: "Error generando respuesta con Gemini",
-//             details: error instanceof Error ? error.message : String(error),
-//         });
-//     }
-// });
-
-// app.listen(3001, () => {
-//     console.log("Servidor funcionando");
-//     console.log("API Key starts with:", process.env.GOOGLE_GENERATIVE_AI_API_KEY?.substring(0, 5));
-//     console.log("PORT:", process.env.PORT || 3001);
-//     console.log("Gemini chat text modelo funcionando "+ (process.env.GOOGLE_GENERATIVE_AI_API_KEY ? "✅" : "❌"));
-// });
+    const result = await response.json() as { answer?: unknown };
+    if (typeof result.answer !== 'string' || !result.answer.trim()) {
+        throw new Error('Gemini devolvió una respuesta vacía.');
+    }
+    return result.answer;
+}

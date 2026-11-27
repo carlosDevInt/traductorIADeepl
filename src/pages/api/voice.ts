@@ -3,7 +3,7 @@ import type { APIRoute } from 'astro';
 export const prerender = false;
 
 const VOICE_API_URL = 'https://api.deepl.com/v3/voice/realtime';
-const SUPPORTED_VOICE_LANGUAGES = new Set(['de', 'en', 'es', 'fr', 'it', 'ja', 'pt', 'zh']);
+const SUPPORTED_VOICE_LANGUAGES = new Set(['auto', 'de', 'en', 'es', 'fr', 'it', 'ja', 'pt', 'zh']);
 const SOURCE_MEDIA_CONTENT_TYPE = 'audio/pcm;encoding=s16le;rate=16000';
 
 type DeepLError = { message?: string; detail?: string };
@@ -51,7 +51,7 @@ export const POST: APIRoute = async ({ request }) => {
     ) {
         return json({ error: 'Selecciona idiomas compatibles con DeepL Voice.' }, 400);
     }
-    if (sourceLanguage === targetLanguage) {
+    if (sourceLanguage !== 'auto' && sourceLanguage === targetLanguage) {
         return json({ error: 'El idioma de origen y el de destino deben ser diferentes.' }, 400);
     }
 
@@ -62,13 +62,20 @@ export const POST: APIRoute = async ({ request }) => {
                 Authorization: `DeepL-Auth-Key ${getApiKey()}`,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({
-                source_media_content_type: SOURCE_MEDIA_CONTENT_TYPE,
-                source_language: sourceLanguage,
-                source_language_mode: 'fixed',
-                target_languages: [targetLanguage],
-                message_format: 'json',
-            }),
+            body: JSON.stringify(sourceLanguage === 'auto'
+                ? {
+                    source_media_content_type: SOURCE_MEDIA_CONTENT_TYPE,
+                    source_language_mode: 'detect',
+                    target_languages: [targetLanguage],
+                    message_format: 'json',
+                }
+                : {
+                    source_media_content_type: SOURCE_MEDIA_CONTENT_TYPE,
+                    source_language: sourceLanguage,
+                    source_language_mode: 'fixed',
+                    target_languages: [targetLanguage],
+                    message_format: 'json',
+                }),
         });
 
         if (!response.ok) {
