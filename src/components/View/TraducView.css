@@ -5,13 +5,17 @@
     --traduc-muted: #8b9db8;
     --traduc-text: #eef2ff;
     --traduc-blue: #5684ff;
+    --traduc-font-family: "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     min-height: 100vh;
     display: flex;
     color: var(--traduc-text);
     background: var(--traduc-bg);
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--traduc-font-family);
 }
-.traduc-app * { box-sizing: border-box; }
+.traduc-app * {
+    box-sizing: border-box;
+    font-family: var(--traduc-font-family);
+}
 .traduc-sidebar {
     position: relative;
     z-index: 1;
@@ -24,6 +28,56 @@
     background: linear-gradient(180deg, #101321 0%, #0d0f19 100%);
     border-right: 1px solid var(--traduc-border);
     box-shadow: 18px 0 50px #00000020;
+    overflow: visible;
+    transition: width .28s ease, padding .28s ease;
+}
+.traduc-sidebar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background:
+        linear-gradient(135deg, #615cf20d, transparent 42%),
+        repeating-linear-gradient(0deg, transparent 0 31px, #ffffff05 32px);
+    pointer-events: none;
+}
+.traduc-sidebar > * {
+    position: relative;
+    z-index: 1;
+}
+.traduc-sidebar-toggle {
+    position: absolute;
+    top: 28px;
+    right: -15px;
+    z-index: 3;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #7d73ff66;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #2a2746, #171928);
+    color: #c8c5ff;
+    cursor: pointer;
+    box-shadow: 0 0 24px #615cf233;
+    transition: transform .28s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.traduc-sidebar-toggle:hover {
+    border-color: #9b96ff;
+    box-shadow: 0 0 28px #615cf266;
+}
+.traduc-sidebar-toggle:focus-visible {
+    outline: 2px solid #8b86ff;
+    outline-offset: 3px;
+}
+.traduc-sidebar-toggle svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+    transition: transform .28s ease;
 }
 .traduc-brand {
     display: flex;
@@ -86,6 +140,38 @@
     color: var(--traduc-muted);
     font-size: 14px;
     line-height: 1.55;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-sidebar {
+    width: 82px;
+    padding: 32px 14px 20px;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-sidebar-toggle svg {
+    transform: rotate(180deg);
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-brand {
+    justify-content: center;
+    margin-bottom: 31px;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-brand > span:last-child,
+.traduc-app[data-sidebar-collapsed="true"] .traduc-sidebar-note,
+.traduc-app[data-sidebar-collapsed="true"] .traduc-theme-toggle > span,
+.traduc-app[data-sidebar-collapsed="true"] .traduc-nav-item .traduc-count {
+    display: none;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-nav-item {
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-nav-item > span:first-child,
+.traduc-app[data-sidebar-collapsed="true"] .traduc-nav-icon {
+    width: 24px;
+    height: 24px;
+    font-size: 18px;
+}
+.traduc-app[data-sidebar-collapsed="true"] .traduc-theme-toggle {
+    padding: 0;
+    justify-content: center;
 }
 .traduc-main {
     position: relative;
@@ -343,6 +429,31 @@
 @media (max-width: 600px) {
     .traduc-app { flex-direction: column; }
     .traduc-sidebar { width: 100%; min-height: auto; padding: 16px; border-right: 0; border-bottom: 1px solid var(--traduc-border); }
+    .traduc-sidebar-toggle {
+        top: 16px;
+        right: 16px;
+    }
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-sidebar {
+        width: 100%;
+        padding: 16px;
+    }
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-sidebar-toggle svg {
+        transform: rotate(90deg);
+    }
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-brand {
+        justify-content: flex-start;
+        margin-bottom: 0;
+    }
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-brand > span:last-child {
+        display: inline;
+    }
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-nav,
+    .traduc-app[data-sidebar-collapsed="true"] .traduc-theme-toggle {
+        display: none;
+    }
+    .traduc-app[data-sidebar-collapsed="false"] .traduc-sidebar-toggle svg {
+        transform: rotate(-90deg);
+    }
     .traduc-brand { margin-bottom: 14px; font-size: 17px; }
     .traduc-brand br { display: none; }
     .traduc-nav { grid-template-columns: 1fr 1fr; }

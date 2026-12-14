@@ -9,6 +9,7 @@ import {
 } from '../Model/TraducModel';
 import VoiceReadController from '../Controller/VoiceReadControlller';
 import DocumentReader from '../Controller/DocumentReader';
+import '@fontsource-variable/inter';
 import './TraducView.css';
 
 export type TraducViewProps = {
@@ -89,6 +90,7 @@ const TraducView: React.FC<TraducViewProps> = ({
     const [chatAttachments, setChatAttachments] = useState<File[]>([]);
     const [chatAttachmentError, setChatAttachmentError] = useState<string>();
     const [theme, setTheme] = useState<'light' | 'dark'>('light');
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const isLibrary = activeSection === 'library';
     const isChat = activeSection === 'chats';
     const isVoice = activeSection === 'voice';
@@ -106,10 +108,20 @@ const TraducView: React.FC<TraducViewProps> = ({
         setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     }, []);
 
+    useEffect(() => {
+        setSidebarCollapsed(localStorage.getItem('traduc-sidebar-collapsed') === 'true');
+    }, []);
+
     const toggleTheme = () => {
         const nextTheme = theme === 'light' ? 'dark' : 'light';
         setTheme(nextTheme);
         localStorage.setItem('traduc-theme', nextTheme);
+    };
+
+    const toggleSidebar = () => {
+        const nextCollapsed = !sidebarCollapsed;
+        setSidebarCollapsed(nextCollapsed);
+        localStorage.setItem('traduc-sidebar-collapsed', String(nextCollapsed));
     };
 
     const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
@@ -173,8 +185,22 @@ const TraducView: React.FC<TraducViewProps> = ({
     };
 
     return (
-        <main className="traduc-app" data-theme={theme}>
+        <main className="traduc-app" data-theme={theme} data-sidebar-collapsed={sidebarCollapsed}>
             <aside className="traduc-sidebar">
+                <button
+                    className="traduc-sidebar-toggle"
+                    type="button"
+                    onClick={toggleSidebar}
+                    aria-controls="traduc-primary-nav"
+                    aria-expanded={!sidebarCollapsed}
+                    aria-label={sidebarCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+                    title={sidebarCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+                >
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="m14.5 6-6 6 6 6" />
+                    </svg>
+                </button>
+
                 <a className="traduc-brand" href="/" aria-label="Traductor de documentos, inicio">
                     <span className="traduc-brand-mark" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none">
@@ -185,7 +211,7 @@ const TraducView: React.FC<TraducViewProps> = ({
                     <span>Traductor de<br />documentos</span>
                 </a>
 
-                <nav className="traduc-nav" aria-label="Navegación principal">
+                <nav id="traduc-primary-nav" className="traduc-nav" aria-label="Navegación principal">
                     <button
                         className={`traduc-nav-item${activeSection === 'translate' ? ' is-active' : ''}`}
                         onClick={() => onSectionChange('translate')}
